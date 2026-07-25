@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Snoopy Volley - Edición Arcade VS Code</title>
+    <style>
+        body {
+            margin: 0; padding: 0; background-color: #111;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            height: 100vh; font-family: monospace; overflow: hidden;
+            user-select: none; -webkit-user-select: none;
+        }
+        #gameContainer {
+            position: relative; box-shadow: 0 0 30px rgba(0,0,0,0.9); border: 10px solid #2a2a2a;
+            background: linear-gradient(rgba(0,0,0,0.08) 50%, transparent 50%), #d1b3ff;
+            background-size: 100% 4px; width: 95vw; max-width: 800px; aspect-ratio: 8 / 5;
+        }
+        canvas { display: block; width: 100%; height: 100%; }
+        #touchControls { display: flex; justify-content: space-around; width: 100%; max-width: 600px; margin-top: 15px; padding: 10px; box-sizing: border-box; }
+        .btn { width: 75px; height: 75px; background-color: #4a90e2; border: 3px solid #fff; border-radius: 50%; color: white; font-size: 30px; font-weight: bold; display: flex; justify-content: center; align-items: center; box-shadow: 0 6px #111; touch-action: manipulation; cursor: pointer; }
+        .btn:active { box-shadow: 0 2px #111; transform: translateY(4px); background-color: #357abd; }
+        #btnJump { background-color: #2ecc71; }
+        #btnJump:active { background-color: #27ae60; }
+    </style>
+</head>
+<body>
+
+<div id="gameContainer">
+    <canvas id="gameCanvas" width="800" height="500"></canvas>
+</div>
+
+<div id="touchControls">
+    <div class="btn" id="btnLeft">←</div>
+    <div class="btn" id="btnJump">↑</div>
+    <div class="btn" id="btnRight">→</div>
+</div>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+const gravity = 0.8;       
+const friction = 0.82;
+
+let scoreL = 0; let scoreR = 0;
+let gameOver = false; let winner = "";
+let ballHasBeenHit = false;
+
+const p1 = { x: 150, y: 350, vx: 0, vy: 0, radius: 30, groundY: 350, color: "#3a86ff", name: "Snoopy", isGrounded: true, moveSpeed: 2.2 };
+const p2 = { x: 650, y: 350, vx: 0, vy: 0, radius: 30, groundY: 350, color: "#ff007f", name: "Boxeador", isGrounded: true, speed: 1.5, baseSpeed: 1.5 };
+const ball = { x: 200, y: 150, vx: 5, vy: 0, radius: 15, bounce: 0.95 };
+const net = { x: 397, y: 230, width: 6, height: 170 };
+
+const keys = {};
+const touchState = { left: false, right: false, jump: false };
+
+window.addEventListener("keydown", function(e) { keys[e.key] = true; });
+window.addEventListener("keyup", function(e) { keys[e.key] = false; });
+
+function setupTouchBtn(id, stateKey) {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    function startEvent() { touchState[stateKey] = true; if (gameOver) resetGame(); }
+    function endEvent() { touchState[stateKey] = false; }
+    btn.addEventListener("touchstart", function(e) { e.preventDefault(); startEvent(); }, {passive: false});
+    btn.addEventListener("touchend", function(e) { e.preventDefault(); endEvent(); }, {passive: false});
+    btn.addEventListener("mousedown", function() { startEvent(); });
+    btn.addEventListener("mouseup", function() { endEvent(); });
+    btn.addEventListener("mouseleave", function() { endEvent(); });
+}
+setupTouchBtn("btnLeft", "left");
+setupTouchBtn("btnRight", "right");
+setupTouchBtn("btnJump", "jump");
+
+function resetGame() { scoreL = 0; scoreR = 0; gameOver = false; resetBall(true); }
+function resetBall(servedToRight) { ball.x = servedToRight ? 200 : 600; ball.y = 120; ball.vx = servedToRight ? 4 : -4; ball.vy = 0; ballHasBeenHit = false; }
+
+function update() {
+    if (gameOver) { if (keys["r"] || keys["R"]) resetGame(); return; }
+
+    if (keys["a"] || keys["A"] || touchState.left) p1.vx -= p1.moveSpeed;
+    if (keys["d"] || keys["D"] || touchState.right) p1.vx += p1.moveSpeed;
+    if ((keys["w"] || keys["W"] || touchState.jump) && p1.isGrounded) { p1.vy = -16; p1.isGrounded = false; }
+
+    let scoreDifference = scoreL - scoreR;
+    p2.speed = scoreDifference > 0 ? p2.baseSpeed + (scoreDifference * 0.25) : p2.baseSpeed;
+
+    let targetX = 650;
+    if (ball.vx > -1.5 || ball.x > net.x - 100) { targetX = ball.x + (scoreDifference > 2 ? 2 : 8); }
+    if (p2.x < targetX - 5) p2.vx += p2.speed; else if (p2.x > targetX + 5) p2.vx -= p2.speed;
+
+    if (ball.x > net.x + 40 && Math.abs(ball.x - p2.x) < 65 && ball.y < p2.y - 30 && ball.y > 70 && p2.isGrounded) {
+        if (Math.random() < (scoreDifference > 2 ? 0.90 : 0.70)) { p2.vy = -16; p2.isGrounded = false; }
+    }
+
+    let players = [p1, p2];
+    for (let i = 0; i < players.length; i++) {
+        let p = players[i]; p.vx *= friction; p.vy += gravity; p.x += p.vx; p.y += p.vy;
+        if (p.y >= p.groundY) { p.y = p.groundY; p.vy = 0; p.isGrounded = true; }
+        if (p === p1) {
+            if (p.x < p.radius) p.x = p.radius; if (p.x > net.x - p.radius) p.x = net.x - p.radius;
+        } else {
+            if (p.x > canvas.width - p.radius) p.x = canvas.width - p.radius; if (p.x < net.x + net.width + p.radius) p.x = net.x + net.width + p.radius;
+        }
+    }
+
+    ball.vy += ballHasBeenHit ? (gravity * 0.7) : (gravity * 0.35);
+    ball.x += ball.vx; ball.y += ball.vy;
+
+    if (ball.x < ball.radius) { ball.x = ball.radius; ball.vx *= -1; }
+    if (ball.x > canvas.width - ball.radius) { ball.x = canvas.width - ball.radius; ball.vx *= -1; }
+
+    if (ball.y + ball.radius > net.y) {
+        if (ball.x + ball.radius > net.x && ball.x - ball.radius < net.x + net.width) {
+            ball.vx *= -1; if (ball.x < net.x) ball.x = net.x - ball.radius; else ball.x = net.x + net.width + ball.radius;
+        }
+    }
+
+    for (let i = 0; i < players.length; i++) {
+        let p = players[i]; let dx = ball.x - p.x; let dy = ball.y - p.y; let distance = Math.sqrt(dx * dx + dy * dy);
+        if (distance < ball.radius + p.radius) { ballHasBeenHit = true; let angle = Math.atan2(dy, dx); let speed = 15; ball.vx = Math.cos(angle) * speed + p.vx * 0.5; ball.vy = Math.sin(angle) * speed - 3; }
+    }
+
+    if (ball.y + ball.radius >= 400) {
+        if (ball.x < net.x) { scoreR++; if (scoreR >= 5) { gameOver = true; winner = p2.name; } else resetBall(true); } 
+        else { scoreL++; if (scoreL >= 5) { gameOver = true; winner = p1.name; } else resetBall(false); }
+    }
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#fff176"; ctx.beginPath(); ctx.arc(680, 90, 35, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#e0a96d"; ctx.fillRect(0, 400, canvas.width, 100);
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(net.x, net.y, net.width, net.height);
+
+    ctx.fillStyle = p1.color; ctx.beginPath(); ctx.arc(p1.x, p1.y, p1.radius, 0, Math.PI, true); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.fillRect(p1.x - 10, p1.y - 15, 6, 6);
+
+    ctx.fillStyle = p2.color; ctx.beginPath(); ctx.arc(p2.x, p2.y, p2.radius, 0, Math.PI, true); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.fillRect(p2.x + 4, p2.y - 15, 6, 6);
+
+    ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2); ctx.fill();
+
+    ctx.fillStyle = "rgba(15, 15, 25, 0.85)"; ctx.fillRect(180, 15, 440, 75);
+    ctx.strokeStyle = "#444"; ctx.lineWidth = 3; ctx.strokeRect(180, 15, 440, 75);
+
+    ctx.fillStyle = "#aaa"; ctx.font = "bold 12px monospace"; ctx.textAlign = "center"; ctx.fillText("ARCADE 1984 - MATCH POINT", 400, 32);
+    ctx.fillStyle = "#3a86ff"; ctx.font = "bold 32px monospace"; ctx.textAlign = "right"; ctx.fillText(scoreL.toString().padStart(2, '0'), 350, 68);
+    ctx.fillStyle = "#ff007f"; ctx.textAlign = "left"; ctx.fillText(scoreR.toString().padStart(2, '0'), 450, 68);
+
+    ctx.font = "bold 13px monospace"; ctx.fillStyle = "#3a86ff"; ctx.textAlign = "left"; ctx.fillText("SNOOPY", 210, 58);
+    ctx.fillStyle = "#ff007f"; ctx.textAlign = "right"; ctx.fillText("BOXEADOR", 590, 58);
+
+    ctx.textAlign = "left"; 
+    for(let i=0; i<5; i++){
+        ctx.fillStyle = i < scoreL ? "#00ffcc" : "#334444"; ctx.beginPath(); ctx.arc(213 + (i*13), 74, 4, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = i < scoreR ? "#ffcc00" : "#444433"; ctx.beginPath(); ctx.arc(537 + (i*13), 74, 4, 0, Math.PI*2); ctx.fill();
+    }
+
+    if (gameOver) {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.9)"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#ffffff"; ctx.font = "bold 26px monospace"; ctx.textAlign = "center"; ctx.fillText("¡FIN DE LA PARTIDA!", canvas.width / 2, canvas.height / 2 - 35);
+        ctx.fillStyle = winner === "Snoopy" ? "#3a86ff" : "#ff007f"; ctx.fillText("Ganador: " + winner, canvas.width / 2, canvas.height / 2 + 10);
+        ctx.fillStyle = "#fff"; ctx.font = "18px monospace"; ctx.fillText("Toca cualquier botón para la revancha", canvas.width / 2, canvas.height / 2 + 65);
+        ctx.textAlign = "start";
+    }
+}
+
+function gameLoop() { update(); draw(); requestAnimationFrame(gameLoop); }
+gameLoop();
+</script>
+
+</body>
+</html>
